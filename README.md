@@ -8,9 +8,9 @@ An MCP (Model Context Protocol) server for interacting with the Thermomix Cookid
 
 - **Recipe Search**: Find recipes by keywords and/or ingredients, with a maximum total time
 - **Recipe Details**: Fetch ingredients, steps and times of any Cookidoo recipe
-- **Custom Recipes**: List, read, create and update the recipes on your own account
-- **Guided Cooking**: Steps can carry Thermomix settings (time, temperature, speed, reverse), preset on the machine
-- **Guided Prompt**: `create_thermomix_recipe` walks the assistant through writing a proper Thermomix recipe (EN / FR)
+- **Custom Recipes**: List, read, create, update and delete the recipes on your own account
+- **Guided Cooking**: Steps can carry Thermomix settings (time, temperature, speed, reverse), preset on the machine, written out in English, French or Spanish
+- **Guided Prompt**: `create_thermomix_recipe` walks the assistant through writing a proper Thermomix recipe (EN / FR / ES)
 
 ## Setup
 
@@ -25,9 +25,13 @@ cp .env.example .env   # then fill in your Cookidoo credentials
 | --- | --- | --- |
 | `COOKIDOO_EMAIL` | — | Cookidoo account email (required) |
 | `COOKIDOO_PASSWORD` | — | Cookidoo account password (required) |
-| `COOKIDOO_COUNTRY` | `fr` | Cookidoo site country code (`fr`, `de`, `gb`, `es`, …) |
-| `COOKIDOO_LANGUAGE` | `fr-FR` | Site language |
+| `COOKIDOO_COUNTRY` | `fr` | Cookidoo site country code (`fr`, `de`, `gb`, `es`, `ar`, …) |
+| `COOKIDOO_LANGUAGE` | `fr-FR` | Site language, as the country's site names it |
 | `COOKIDOO_DEVICE` | `TM6` | Thermomix model set on created recipes (`TM5`, `TM6`, `TM7`) |
+
+Country and language must match one of the country's sites: Spain is `es` / `es-ES`, Mexico
+`mx` / `es-MX`, and countries served by cookidoo.international use a bare language, e.g.
+Argentina `ar` / `es`. A mismatch is reported with the languages available for the country.
 
 ## Usage
 
@@ -92,6 +96,11 @@ uv run fastmcp dev inspector fastmcp.json           # MCP Inspector
 | `generate_recipe_structure` | Validate a new recipe and return its JSON |
 | `upload_custom_recipe` | Create a custom recipe from that JSON |
 | `update_custom_recipe` | Replace an existing custom recipe with that JSON |
+| `delete_custom_recipe` | Permanently delete a custom recipe |
+
+Tools log in on first use. cookidoo-api refreshes the access token on its own; if Cookidoo
+still rejects the session (an expired or revoked refresh token), the call logs in again once
+and is retried.
 
 ## Recipe steps
 

@@ -22,6 +22,8 @@ def test_format_time():
     assert format_time(90) == "1 min 30 sec"
     assert format_time(5400) == "1 h 30 min"
     assert format_time(0.5) == "0.5 sec"
+    assert format_time(90, "seg") == "1 min 30 seg"
+    assert format_time(0.5, "seg") == "0.5 seg"
 
 
 @pytest.mark.parametrize(
@@ -283,3 +285,39 @@ def test_step_checks():
             ingredients=["a"],
             steps=[step("Ajouter le sel.", ingredients=[{"text": "le sel", "ingredient": "sel"}])],
         )
+
+
+@pytest.mark.parametrize(
+    ("settings", "spanish"),
+    [
+        ({"time": 5, "speed": "5"}, "5 seg/vel 5"),
+        (
+            {"time": 180, "temperature": "120", "speed": "1", "reverse": True},
+            "3 min/120°C/giro a la izquierda/vel 1",
+        ),
+        ({"time": 1200, "temperature": "varoma", "speed": "soft"}, "20 min/Varoma/vel cuchara"),
+        ({"mode": "dough", "time": 120}, "Amasar/2 min"),
+        (
+            {"mode": "browning", "time": 300, "temperature": "160", "power": "gentle"},
+            "Dorar/5 min/160°C/suave",
+        ),
+        (
+            {"mode": "steaming", "time": 1200, "speed": "1", "accessory": "simmering_basket"},
+            "Cocción al vapor/20 min/cestillo/vel 1",
+        ),
+        ({"mode": "turbo", "time": 0.5, "pulses": 3}, "Turbo/0.5 seg/3 veces"),
+        ({"mode": "rice_cooker"}, "Cocer arroz"),
+        ({"mode": "warm_up", "temperature": "65", "speed": "soft"}, "Calentar/65°C/vel cuchara"),
+        ({"mode": "blend", "time": 60, "speed": "10"}, "Triturar/1 min/vel 10"),
+    ],
+)
+def test_render_spanish(settings, spanish):
+    parsed = step("{settings}", settings).settings[0]
+    assert render(parsed, "es") == render(parsed, "es-ES") == spanish
+
+
+def test_spanish_step_text():
+    saute = step(
+        "Añada el aceite y sofría {settings}.", {"time": 180, "temperature": "120", "speed": "1"}
+    )
+    assert to_instruction(saute, "es").text == "Añada el aceite y sofría 3 min/120°C/vel 1."
