@@ -1,9 +1,10 @@
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from cookidoo_api import Cookidoo, CookidooLocalizationConfig
+from cookidoo_api import Cookidoo, CookidooAuthException, CookidooLocalizationConfig
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from yarl import URL
@@ -35,6 +36,7 @@ def service(monkeypatch):
         "get_custom_recipe",
         "create_custom_recipe",
         "update_custom_recipe",
+        "delete_custom_recipe",
     ):
         monkeypatch.setattr(svc, name, AsyncMock())
     monkeypatch.setattr(server, "_cookidoo_service", svc)
@@ -60,6 +62,7 @@ async def test_all_tools_registered():
         "generate_recipe_structure",
         "upload_custom_recipe",
         "update_custom_recipe",
+        "delete_custom_recipe",
     }
     assert prompts == {"create_thermomix_recipe"}
 
@@ -300,3 +303,97 @@ def test_settings_from_env(monkeypatch):
     monkeypatch.delenv("COOKIDOO_PASSWORD")
     with pytest.raises(ValueError, match="Missing"):
         load_cookidoo_settings()
+
+
+async def test_delete_custom_recipe(service):
+    assert "01ABC deleted" in await call("delete_custom_recipe", recipe_id="01ABC")
+    service.delete_custom_recipe.assert_awaited_once_with("01ABC")
+
+
+async def test_delete_reports_failure(service):
+    service.delete_custom_recipe.side_effect = RuntimeError("404 Not Found")
+    with pytest.raises(ToolError, match="Delete failed: 404"):
+        await call("delete_custom_recipe", recipe_id="missing")
+
+
+async def test_service_deletes_with_the_api(monkeypatch):
+    api = SimpleNamespace(remove_custom_recipe=AsyncMock())
+    svc = CookidooService(CookidooSettings(email="a@b.c", password="x"))
+    monkeypatch.setattr(svc, "client", AsyncMock(return_value=api))
+    await svc.delete_custom_recipe("01ABC")
+    api.remove_custom_recipe.assert_awaited_once_with("01ABC")
+
+
+async def test_prompt_in_spanish():
+    async with Client(server.mcp) as client:
+        result = await client.get_prompt(
+            "create_thermomix_recipe", {"dish": "Risotto", "language": "es"}
+        )
+    text = result.messages[0].content.text
+    assert '"Risotto"' in text and "giro a la izquierda" in text and "[" not in text.splitlines()[2]
+
+
+def _service_with_logins(monkeypatch, *clients):
+    """A service whose logins hand out the given API clients in turn."""
+    svc = CookidooService(CookidooSettings(email="a@b.c", password="x"))
+    queue = iter(clients)
+    svc.logins = 0
+
+    async def login():
+        svc.logins += 1
+        await asyncio.sleep(0)
+        svc._api_client = next(queue)
+        return svc._api_client
+
+    monkeypatch.setattr(svc, "_login", login)
+    return svc
+
+
+async def test_service_logs_in_again_when_the_session_is_rejected(monkeypatch):
+    stale = SimpleNamespace(list_custom_recipes=AsyncMock(side_effect=CookidooAuthException("x")))
+    fresh = SimpleNamespace(list_custom_recipes=AsyncMock(return_value=["recipe"]))
+    svc = _service_with_logins(monkeypatch, stale, fresh)
+    assert await svc.list_custom_recipes() == ["recipe"]
+    assert svc.logins == 2
+    fresh.list_custom_recipes.assert_awaited_once()
+
+
+async def test_service_logs_in_again_only_once(monkeypatch):
+    rejected = AsyncMock(side_effect=CookidooAuthException("x"))
+    svc = _service_with_logins(
+        monkeypatch,
+        SimpleNamespace(list_custom_recipes=rejected),
+        SimpleNamespace(list_custom_recipes=rejected),
+    )
+    with pytest.raises(CookidooAuthException):
+        await svc.list_custom_recipes()
+    assert svc.logins == 2
+
+
+async def test_concurrent_rejections_share_one_new_login(monkeypatch):
+    stale = SimpleNamespace(list_custom_recipes=AsyncMock(side_effect=CookidooAuthException("x")))
+    fresh = SimpleNamespace(list_custom_recipes=AsyncMock(return_value=[]))
+    svc = _service_with_logins(monkeypatch, stale, fresh)
+    await asyncio.gather(*(svc.list_custom_recipes() for _ in range(3)))
+    assert svc.logins == 2
+
+
+async def test_concurrent_first_calls_share_one_login(monkeypatch):
+    api = SimpleNamespace(list_custom_recipes=AsyncMock(return_value=[]))
+    svc = _service_with_logins(monkeypatch, api)
+    await asyncio.gather(*(svc.list_custom_recipes() for _ in range(3)))
+    assert svc.logins == 1
+
+
+async def test_unknown_language_lists_the_country_languages():
+    svc = CookidooService(
+        CookidooSettings(email="a@b.c", password="x", country="ar", language="es-AR")
+    )
+    with pytest.raises(ValueError, match="Languages for 'ar': .*\\bes\\b"):
+        await svc.login()
+
+    svc = CookidooService(
+        CookidooSettings(email="a@b.c", password="x", country="zz", language="es")
+    )
+    with pytest.raises(ValueError, match="Unknown country code"):
+        await svc.login()

@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Spanish: settings are written in Cookidoo's Spanish notation ("3 min/120°C/giro a la
+  izquierda/vel 1", "5 seg/vel 5") for Spanish-language accounts, which used to get English
+- `create_thermomix_recipe` prompt in Spanish (`language="es"`)
+- `delete_custom_recipe` tool to permanently delete a custom recipe
+
+### Fixed
+- When Cookidoo rejects the session (expired or revoked refresh token), the call logs in
+  again once and is retried, instead of every tool failing until the server restarts
+- Concurrent first calls no longer log in several times and close each other's session
+- An unsupported country / language pair now lists the languages available for that country
+
 ## [1.1.0] - 2026-10-20
 
 ### Added
